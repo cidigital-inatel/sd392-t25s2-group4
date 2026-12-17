@@ -14,6 +14,8 @@ MEMORY
 SECTIONS
 {
     .text : { *(.text.init) *(.text .text.*) } > IMEM
+    /* Primeira seção da DMEM: a imagem de entrada do MNIST fica em 0x1000_0000. */
+    .imagem : { KEEP(*(.imagem)) } > DMEM
     .rodata : { *(.rodata .rodata.* .srodata .srodata.*) } > DMEM
     .data : { *(.data .data.*) } > DMEM
     .sdata : {
