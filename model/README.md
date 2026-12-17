@@ -44,23 +44,36 @@ Instruções comprimidas aparecem com os 16 bits originais, como no Spike.
 
 ## Exemplo em C
 
-`exemplos/hello/` compila um programa em C com o toolchain xPack e roda no ISS: imprime pelo console, lê `minstret` e compara um produto escalar int8 em C puro com o mesmo cálculo pela instrução `mac`. O `crt0.S` e o `link.ld` dali são provisórios, só para o exemplo; os oficiais são da M4.1, em `sw/common/`.
+`exemplos/mnist/` roda no ISS a inferência int8 da CNN MNIST de `sw/mnist/mnist_int8/` em duas versões, com a mesma imagem, e compara o custo:
+
+- sem extensões: `sw/mnist/mnist_int8/inferencia_int8.c`, só RV32IMAC, compilada de lá, sem cópia, assim como os pesos `modelo_int8.h`;
+- com extensões: `inferencia_ext.c`, a mesma inferência, com a mesma ordem de laços e o mesmo teste de borda, trocando só `acc += x * w` por `mac`, o zerar negativos por `relu` e o teto em 127 por `sat` com `n = 8`. Os intrínsecos estão em `xqnn.h`, provisórios até a biblioteca da M4.2.
+
+O programa lê a imagem de entrada da memória de dados, roda as duas versões e imprime a imagem, os dez logits de cada uma, o dígito previsto e as instruções e ciclos (`minstret` e `mcycle`) de cada inferência.
+
+A imagem fica na seção `.imagem`, no início da DMEM (`0x1000_0000`): 784 bytes, um pixel `uint8` por byte, em ordem de linhas. `make run IMG=N` escolhe a imagem `N` (0 a 99) de `vetores_teste.npz`: o `gera_imagem.py` gera o `imagem.c` com ela e com o rótulo e os logits calculados no PC, e o programa confere os logits das duas versões contra esses. Gerar o `imagem.c` precisa de Python com NumPy. O `crt0.S` e o `link.ld` dali são provisórios, só para o exemplo; os oficiais são da M4.1, em `sw/common/`.
 
 ```sh
-cd model && make                 # compila o ISS
-cd exemplos/hello && make run    # compila o hello.elf e roda no ISS
+cd model && make                       # compila o ISS
+cd exemplos/mnist && make run IMG=0    # compila o mnist.elf com a imagem 0 e roda no ISS
 ```
 
-Saída esperada:
+Saída esperada (sem o desenho da imagem e os logits):
 
 ```
-Ola do RISC-V! Programa em C rodando no ISS do grupo 4.
-produto escalar int8, 64 elementos
-  C puro : resultado 70816, 452 instrucoes
-  com mac: resultado 70816, 386 instrucoes
-resultados iguais
+MNIST int8 no RISC-V: imagem 0 dos vetores de teste, em 0x10000000
+...
+digito previsto: 7, rotulo: 7 (acertou)
+custo da inferencia:
+  sem extensoes (RV32IMAC): 5119929 instrucoes, 5119925 ciclos
+  com mac/sat/relu        : 4790046 instrucoes, 4790042 ciclos
+  instrucoes: 1.06x menos, reducao de 6.44%
+  (no ISS cada instrucao conta um ciclo; ciclos reais so no RTL)
+logits das duas versoes iguais aos calculados no PC
 iss: PASSOU (tohost = 1)
 ```
+
+Código de saída 0 quando os logits das duas versões batem bit a bit com os do PC. Nas 100 imagens os logits batem; a rede erra o dígito em duas delas (18 e 62), como no PC. A redução fica entre 6,43% e 6,48% nas 100 imagens. É pequena porque, no laço interno, a `mac` substitui só o `mul` e o `add` de cada produto, cerca de 12 instruções na versão sem extensões e 11 na com extensões: o resto é o teste de borda da imagem, o cálculo de endereços, as duas cargas e o controle do laço, iguais nas duas. No ISS cada instrução conta um ciclo; o ganho em ciclos de verdade sai do RTL, rodando o mesmo `mnist.elf`.
 
 ## Estado (M3.2)
 
